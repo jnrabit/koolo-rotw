@@ -5,8 +5,8 @@ Dieses Dokument ist der aktuelle Stand der Verbesserungswelle auf Branch
 (`KOOLO_BOT_IMPROVEMENTS_SUMMARY.md` deckte nur Commits 1–5 ab) und bildet
 die Ausgangsanalyse (`ANALYSIS_ORIGINAL.md`) gegen den realen Code ab.
 
-Stand: 2026-11-01 · Branch: `improve/security-and-quality` · Diff vs. `main`:
-37 Dateien, +1.946 / −184 Zeilen, 9 neue Dateien
+Stand: 2026-11-02 · Branch: `improve/security-and-quality` · Diff vs. `main`:
+43 Dateien, +3.210 / −184 Zeilen, 14 neue Dateien
 
 Remotes: `origin` = `rubensadev/koolo` (Upstream), `own` = `jnrabit/koolo-rotw` (Fork)
 
@@ -25,9 +25,13 @@ Remotes: `origin` = `rubensadev/koolo` (Upstream), `own` = `jnrabit/koolo-rotw` 
 | 7 | `b250b48` | 2026-10-24 | Tests mit echten Testfällen verbessert (bot_test auf 205 Z., websocket_test 200 Z.) |
 | 8 | `24de7c0` | 2026-10-27 | gofmt-Ausrichtung `websocket_test.go` |
 | 9 | `e3f3fef` | 2026-10-28 | **Wine/Proton/Linux-Kompatibilität** (siehe Abschnitt 2) |
+| 10 | `15b2fe8` | 2026-11-01 | Root-Startskript ins Repo-Skript gemergt (graceful `/stop`, `pkill -x koolo.exe`, Port-Warte-Loop, `~/.config/koolo-rotw.env`) |
+| 11 | `b845f2c` | 2026-11-01 | Doku: Status-Matrix + Analyse-Archiv nach `docs/` |
+| 12 | `3b99630` | 2026-11-01 | Hooks `POST_START_CMD`/`PRE_STOP_CMD` (Streaming-Anbindung) + `docs/STREAMING.md` |
 
 Commit 9 ist der inhaltlich größte und war in der ursprünglichen
-PR-Zusammenfassung nicht abgebildet.
+PR-Zusammenfassung nicht abgebildet. Die Commits 10–12 sind die
+Script-/Doku-Welle (Startskript-Konsolidierung + Streaming-Hooks).
 
 ---
 
@@ -75,7 +79,7 @@ Legende: ✅ erledigt · ⚠️ teilweise · ❌ offen
 | `fmt.Printf` in `stash.go` | 8× entfernt | ✅ |
 | `fmt.*` in `game/manager.go`, `packet_sender.go` | durch `slog` ersetzt | ✅ |
 | `fmt.*` in `fireeye.go`, `tristramearlygoldfarm.go`, `sorceress_leveling.go` | durch `slog` ersetzt | ✅ |
-| Restbestand `fmt.Print*` im Code | noch **5 Stellen** (ohne Tests) | ⚠️ |
+| Restbestand `fmt.Print*` im Code | noch **2 aktive Stellen** (`battlenet_token.go:39,163`) + 3 auskommentierte | ⚠️ |
 | HTTP-Request-Logging-Middleware | kein Middleware-Muster im Server vorhanden | ❌ |
 
 ### 3.3 Fehlerbehandlung / Panics
@@ -113,8 +117,9 @@ Legende: ✅ erledigt · ⚠️ teilweise · ❌ offen
 |---|---|---|
 | Log-Rotation | `internal/utils/log_rotation.go` (124 Z.) — Size/Backups/Age/gzip | ✅ |
 | Graceful Shutdown (Go) | `internal/utils/shutdown.go` (137 Z.) — Handler-Stack, SIGINT/SIGTERM, Timeout | ✅ |
-| Startskript mit Env-Vars, PID-File, Rotation | `scripts/start_koolo_rotw.sh` (325 Z.) — incl. Proton-Zombie-Schutz (`pkill -x koolo.exe`), Port-Warte-Loop, graceful `/stop` | ✅ |
+| Startskript mit Env-Vars, PID-File, Rotation | `scripts/start_koolo_rotw.sh` (359 Z.) — incl. Proton-Zombie-Schutz (`pkill -x koolo.exe`), Port-Warte-Loop, graceful `/stop`, Hooks (`POST_START_CMD`/`PRE_STOP_CMD`) | ✅ |
 | Deployment-Doku | `docs/DEPLOYMENT_GUIDE.md` (270 Z.) — noch ohne Wine-Weg aus Commit 9 | ⚠️ |
+| Streaming-Doku | `docs/STREAMING.md` — Schwesterprojekt `d2r_streaming`, Hook-Kopplung, Ports | ✅ |
 | Root-Skript (`projekte/koolo bot/start_koolo_rotw.sh`) | durch 3-Zeilen-Wrapper auf Repo-Skript ersetzt; Original unter `start_koolo_rotw.sh.old` | ✅ |
 | Persönliche Pfade im Repo | `config/koolo-rotw.env.example` + `~/.config/koolo-rotw.env` (per `source`) | ✅ |
 
@@ -132,24 +137,29 @@ Legende: ✅ erledigt · ⚠️ teilweise · ❌ offen
 
 **Quick Wins (klein, sicher):**
 1. `scheduler.go:744/745` — Fehlerbehandlung wie in 688/694
-2. Verbliebene 5× `fmt.Print*` aufräumen
+2. Verbliebene 2× `fmt.Print*` (`battlenet_token.go:39,163`) aufräumen
 3. `cmd/koolo/log/logger.go`: Mutex um `logFileHandler` + `filepath.Join`
+4. **Sicherheits-Fixes ins Startskript** (aus Review 2026-11-02, aktuell nur
+   in der Schreibtisch-Kopie `start_koolo_rotw.sh` vorhanden, noch nicht im
+   Repo-Skript): `pid_is_ours()`-Verifikation statt blindem `pkill -f`,
+   `taskset -c`-Validierung, synchrone gzip-Rotation mit 0-Byte-Cleanup,
+   curl-Statuscode-Prüfung im `graceful_stop`
 
 **Mittelfristig:**
-4. Tests Linux-fähig machen (Build-Tags `windows`/`linux`, Interfaces für
+5. Tests Linux-fähig machen (Build-Tags `windows`/`linux`, Interfaces für
    Input/Memory, erste logiknahe Tests ohne Syscalls)
-5. Goroutine-Lecks in `main.go` an `ctx.Done()` binden
-6. `d2go-local` als eigenes Git-Repo initialisieren (Fork versionieren)
-7. Deployment-Guide um den Wine/Linux-Weg (`e3f3fef`, `scripts/start_koolo_rotw.sh`) ergänzen
+6. Goroutine-Lecks in `main.go` an `ctx.Done()` binden
+7. `d2go-local` als eigenes Git-Repo initialisieren (Fork versionieren)
+8. Deployment-Guide um den Wine/Linux-Weg (`e3f3fef`, `scripts/start_koolo_rotw.sh`) ergänzen
 
 **Große Refactors (nur mit Testnetz):**
-8. `context.Get()` schrittweise migrieren (zuerst goroutine-ID cachen, dann
+9. `context.Get()` schrittweise migrieren (zuerst goroutine-ID cachen, dann
    expliziten Context parametrisieren)
-9. `http_server.go` aufspalten
-10. Panic-als-Flow in `chicken.go`/`context.go` durch Fehler-Rückgaben ersetzen
+10. `http_server.go` aufspalten
+11. Panic-als-Flow in `chicken.go`/`context.go` durch Fehler-Rückgaben ersetzen
 
 **Merge-Strategie:** `improve/security-and-quality` → `main`. Vor dem Merge
-sinnvoll: Quick Wins 1–3, Doku-Punkt 7. Upstream-tauglich (`rubensadev/koolo`)
+sinnvoll: Quick Wins 1–4, Doku-Punkt 8. Upstream-tauglich (`rubensadev/koolo`)
 sind CORS-, Logging- und Shutdown-Fixes; Wine/Linux und `d2go-local` bleiben
 fork-spezifisch.
 
